@@ -1,9 +1,12 @@
 {
+  "model": "opus",
+  "advisorModel": "fable",
   "permissions": {
     "deny": [
       "Edit(/risk/**)",
       "WebFetch(domain:api.alpaca.markets)",
-      "Bash(*//api.alpaca.markets*)"
+      "Bash(*//api.alpaca.markets*)",
+      "Bash(*ALPACA_PAPER_TRADE=false*)"
     ]
   },
   "hooks": {
