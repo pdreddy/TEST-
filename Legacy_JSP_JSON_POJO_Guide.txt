@@ -48,7 +48,59 @@
                 </execution>
             </executions>
         </plugin>
+or
 
+
+<plugin>
+    <groupId>org.openapitools</groupId>
+    <artifactId>openapi-generator-maven-plugin</artifactId>
+    <version>7.12.0</version>
+
+    <executions>
+        <execution>
+            <phase>generate-sources</phase>
+
+            <goals>
+                <goal>generate</goal>
+            </goals>
+
+            <configuration>
+
+                <inputSpec>
+                    ${project.basedir}/src/main/resources/json/swagger.json
+                </inputSpec>
+
+                <generatorName>java</generatorName>
+                <library>resttemplate</library>
+
+                <output>
+                    ${project.build.directory}/generated-pojos
+                </output>
+
+                <modelPackage>
+                    com.example.model
+                </modelPackage>
+
+                <generateModels>true</generateModels>
+                <generateApis>false</generateApis>
+                <generateSupportingFiles>false</generateSupportingFiles>
+
+                <generateModelTests>false</generateModelTests>
+                <generateModelDocumentation>false</generateModelDocumentation>
+
+                <configOptions>
+                    <annotationLibrary>none</annotationLibrary>
+                    <documentationProvider>none</documentationProvider>
+                    <openApiNullable>false</openApiNullable>
+                    <useBeanValidation>false</useBeanValidation>
+                    <performBeanValidation>false</performBeanValidation>
+                    <serializationLibrary>jackson</serializationLibrary>
+                </configOptions>
+
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
     sourceType=json accepts sample JSON directly. annotationStyle=none disables mapping annotations; the generator does not use Swagger or Lombok. includeGeneratedAnnotation=false prevents generated-marker annotations. Java supplies an implicit no-argument constructor when no constructor is declared. Disabling toString also avoids automatically printing identity data.
 
     3. GENERATE JAVA FILES
