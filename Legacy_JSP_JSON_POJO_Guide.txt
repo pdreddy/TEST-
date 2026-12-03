@@ -1,0 +1,172 @@
+    JSON TO JAVA POJO GENERATION FOR LEGACY JSP
+    =========================================
+
+    Goal: Use an existing Maven-based Spring Boot test project to generate plain Java request and response models from sample JSON. Copy only the generated Java files and required Jackson runtime JARs into the legacy JSP project. No Swagger/OpenAPI specification, @Schema, Lombok, Spring JARs, Maven or Gradle is required in the legacy project.
+
+    1. PREPARE THE TEST PROJECT
+
+    Create src/main/resources/json in your Spring Boot test project. Place sanitized sample JSON files there, for example CertifiedPerson.json and PersonRequest.json. These are actual JSON payloads, not JSON Schema files.
+
+    Example CertifiedPerson.json (illustrative only):
+
+        {
+          "ssnState": "ENUMERATED",
+          "personInfo": {
+            "name": {
+              "type": "FULL",
+              "fullName": { "firstName": "Test", "lastName": "User" }
+            }
+          }
+        }
+
+    2. CONFIGURE THE GENERATOR
+
+    Add the following inside the existing <build><plugins> section of the test project's pom.xml. Do not create a duplicate build or plugins section. Replace com.example.model with your legacy model package.
+
+        <plugin>
+            <groupId>org.jsonschema2pojo</groupId>
+            <artifactId>jsonschema2pojo-maven-plugin</artifactId>
+            <version>1.2.2</version>
+            <configuration>
+                <sourceDirectory>${project.basedir}/src/main/resources/json</sourceDirectory>
+                <outputDirectory>${project.build.directory}/generated-pojos</outputDirectory>
+                <targetPackage>com.example.model</targetPackage>
+                <sourceType>json</sourceType>
+                <annotationStyle>none</annotationStyle>
+                <includeGeneratedAnnotation>false</includeGeneratedAnnotation>
+                <includeGetters>true</includeGetters>
+                <includeSetters>true</includeSetters>
+                <includeConstructors>false</includeConstructors>
+                <includeAdditionalProperties>false</includeAdditionalProperties>
+                <includeHashcodeAndEquals>false</includeHashcodeAndEquals>
+                <includeToString>false</includeToString>
+                <usePrimitives>false</usePrimitives>
+            </configuration>
+            <executions>
+                <execution>
+                    <goals><goal>generate</goal></goals>
+                </execution>
+            </executions>
+        </plugin>
+
+    sourceType=json accepts sample JSON directly. annotationStyle=none disables mapping annotations; the generator does not use Swagger or Lombok. includeGeneratedAnnotation=false prevents generated-marker annotations. Java supplies an implicit no-argument constructor when no constructor is declared. Disabling toString also avoids automatically printing identity data.
+
+    3. GENERATE JAVA FILES
+
+    Open IntelliJ Terminal (Alt+F12), in the test project directory containing pom.xml.
+
+        mvn clean generate-sources
+
+    Windows Maven Wrapper alternative:
+
+        .\mvnw.cmd clean generate-sources
+
+    macOS/Linux Maven Wrapper alternative:
+
+        ./mvnw clean generate-sources
+
+    Maven downloads the generator and its dependencies using your configured repositories. No Spring Boot application startup is needed. Look in:
+
+        target/generated-pojos/com/example/model/
+
+    Example output: CertifiedPerson.java, PersonInfo.java, Name.java, FullName.java. Exact names and types depend on input. If request and response samples produce conflicting class names, generate them separately with distinct packages/output folders.
+
+    4. DOWNLOAD JACKSON RUNTIME JARS
+
+    If the test project already has Jackson 2, reuse its managed dependency versions, provided they are approved and compatible with the legacy Java version. Otherwise add this to the existing <dependencies> section, specifying an approved Jackson 2 version if the project does not manage it:
+
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+    Run:
+
+        mvn dependency:copy-dependencies "-DincludeGroupIds=com.fasterxml.jackson.core" "-DincludeScope=runtime" "-DoutputDirectory=target/legacy-libs"
+
+    For the wrapper, replace mvn with the appropriate wrapper command above.
+
+    Expected output: jackson-core, jackson-databind, jackson-annotations JARs. Check versions and avoid duplicate or incompatible Jackson JARs. If using Spring Boot with Jackson 3, explicitly select compatible Jackson 2 dependencies for the com.fasterxml.jackson examples here.
+
+    5. COPY TO LEGACY JSP PROJECT
+
+    Copy generated Java files to the matching Java source package. Copy the Jackson JARs to WEB-INF/lib if compatible versions are not already deployed. In IntelliJ, use File > Project Structure > Modules > Dependencies > + > JARs or Directories if necessary. Ensure the deployed WAR includes these libraries.
+
+    Do not copy the generator JARs, Spring Boot JARs, Swagger JARs or Lombok JARs. No pom.xml is needed in the legacy project.
+
+    6. VERIFY THE GENERATED MODELS
+
+    Example plain Java output (illustrative):
+
+        package com.example.model;
+        public class Name {
+            private String type;
+            private FullName fullName;
+            public String getType() { return type; }
+            public void setType(String type) { this.type = type; }
+            public FullName getFullName() { return fullName; }
+            public void setFullName(FullName fullName) { this.fullName = fullName; }
+        }
+
+    Search generated files for @Schema, io.swagger, lombok, @Data, @NoArgsConstructor and @Generated. None should be present with this configuration. Check all imports and compile the generated sources in the legacy project.
+
+    7. TEST JSON MAPPING
+
+        import com.fasterxml.jackson.databind.ObjectMapper;
+        import com.example.model.CertifiedPerson;
+        import java.io.File;
+
+        public class JsonTest {
+            public static void main(String[] args) throws Exception {
+                ObjectMapper mapper = new ObjectMapper();
+                CertifiedPerson person = mapper.readValue(
+                    new File("CertifiedPerson.json"), CertifiedPerson.class);
+                System.out.println("JSON mapping successful");
+            }
+        }
+
+    Use the correct file path and package. Do not print sensitive identity payloads.
+
+    8. CONSUME THE REST API WITHOUT SPRING (JAVA 11+)
+
+        import java.net.URI;
+        import java.net.http.HttpClient;
+        import java.net.http.HttpRequest;
+        import java.net.http.HttpResponse;
+        import java.time.Duration;
+        import java.io.IOException;
+        import com.fasterxml.jackson.databind.ObjectMapper;
+        import com.example.model.CertifiedPerson;
+
+        public class CertifiedPersonService {
+            private static final HttpClient CLIENT = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10)).build();
+            private static final ObjectMapper MAPPER = new ObjectMapper();
+
+            public CertifiedPerson getPerson(String url)
+                    throws IOException, InterruptedException {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .header("Accept", "application/json")
+                    .timeout(Duration.ofSeconds(30)).GET().build();
+                HttpResponse<String> response = CLIENT.send(request,
+                    HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() != 200) {
+                    throw new IOException("API failed: " + response.statusCode());
+                }
+                return MAPPER.readValue(response.body(), CertifiedPerson.class);
+            }
+        }
+
+    Use a trusted configured HTTPS URL and approved authentication. For POST, serialize the generated request object using MAPPER.writeValueAsString(requestObject), set Content-Type to application/json, and use POST(HttpRequest.BodyPublishers.ofString(json)). Validate expected status codes according to the API contract. For Java 8 use HttpURLConnection instead of java.net.http.HttpClient.
+
+    From your existing Servlet or Struts Action, call the service and set the result as a request attribute before forwarding to JSP. Use escaped output and display only authorized fields.
+
+    9. IMPORTANT VALIDATION AND LIMITATIONS
+
+    - Sample JSON generation cannot infer all enum values, missing optional fields, null types, or all possible array element shapes. Compare against the API contract and adjust models.
+    - Without mapping annotations, JSON property names must match JavaBean properties, or configure Jackson naming/mapping explicitly. Unknown properties fail by default in Jackson 2; decide whether ignoring them is appropriate.
+    - Use sanitized local payloads only; do not commit real identity data to source control.
+    - Generator version 1.2.2 is an example, not a claim of latest version. Use your organization's approved repository and dependency versions.
+    - The configuration is intended to generate annotation-free POJOs; it has not been executed against your actual project or JSON files. Verify Maven output and compile before deployment.
+
+    Reference: https://github.com/joelittlejohn/jsonschema2pojo
