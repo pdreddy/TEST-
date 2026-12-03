@@ -1,224 +1,226 @@
-    JSON TO JAVA POJO GENERATION FOR LEGACY JSP
-    =========================================
+FINAL GUIDE: JSON to reusable Java POJOs
 
-    Goal: Use an existing Maven-based Spring Boot test project to generate plain Java request and response models from sample JSON. Copy only the generated Java files and required Jackson runtime JARs into the legacy JSP project. No Swagger/OpenAPI specification, @Schema, Lombok, Spring JARs, Maven or Gradle is required in the legacy project.
+Use the existing Maven Spring Boot test project for generation only. The
+legacy JSP project needs no Spring, Swagger, Lombok, Maven or generator
+dependencies. Jackson is needed for JSON mapping.
 
-    1. PREPARE THE TEST PROJECT
+1. Input and folders
 
-    Create src/main/resources/json in your Spring Boot test project. Place sanitized sample JSON files there, for example CertifiedPerson.json and PersonRequest.json. These are actual JSON payloads, not JSON Schema files.
+Your piqs.json is a Swagger example response, not a JSON Schema. Keep it
+unchanged. Create:
 
-    Example CertifiedPerson.json (illustrative only):
+    src/main/resources/json/piqs.json
+    src/main/java/tools/JsonToSchemaConverter.java
+    target/pojo-schema/ (created by utility)
+    target/generated-pojos/ (created by Maven)
 
-        {
-          "ssnState": "ENUMERATED",
-          "personInfo": {
-            "name": {
-              "type": "FULL",
-              "fullName": { "firstName": "Test", "lastName": "User" }
+Use sanitized examples only. Do not commit real identity data.
+
+2. Add the converter
+
+The following Java 8-compatible utility uses Jackson 2
+(com.fasterxml.jackson). Add jackson-databind to the test project’s
+dependencies if not already present, using an approved version or the
+Spring Boot managed version. It shares objects only when their property
+names and inferred types match AND their proposed class names match.
+Different structures get distinct names. Arrays with differing inferred
+item types, empty arrays and null-only values fail explicitly rather
+than silently guessing. Review same-name matches for semantic
+compatibility.
+
+    package tools;
+
+    import com.fasterxml.jackson.databind.*;
+    import com.fasterxml.jackson.databind.node.*;
+    import java.nio.file.*;
+    import java.util.*;
+
+    public class JsonToSchemaConverter {
+        private static final ObjectMapper M = new ObjectMapper();
+        private final ObjectNode definitions = M.createObjectNode();
+        private final Map<String, String> known = new LinkedHashMap<>();
+        private final Set<String> used = new HashSet<>();
+
+        public static void main(String[] args) throws Exception {
+            Path input = Paths.get("src/main/resources/json/piqs.json");
+            Path output = Paths.get("target/pojo-schema/PiqsResponse.json");
+            JsonToSchemaConverter c = new JsonToSchemaConverter();
+            JsonNode sample = M.readTree(input.toFile());
+            if (!sample.isObject()) throw new IllegalArgumentException("Expected root object");
+            c.used.add("PiqsResponse");
+            ObjectNode root = c.objectSchema(sample, "PiqsResponse");
+            root.put("$schema", "http://json-schema.org/draft-04/schema#");
+            root.set("definitions", c.definitions);
+            Files.createDirectories(output.getParent());
+            M.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), root);
+            System.out.println("Schema written: " + output);
+        }
+
+        private ObjectNode objectSchema(JsonNode node, String path) {
+            ObjectNode schema = M.createObjectNode();
+            schema.put("type", "object");
+            ObjectNode properties = schema.putObject("properties");
+            List<String> keys = new ArrayList<>();
+            node.fieldNames().forEachRemaining(keys::add);
+            Collections.sort(keys);
+            for (String key : keys) {
+                properties.set(key, infer(node.get(key), key, path + "." + key));
             }
-          }
+            return schema;
         }
 
-    2. CONFIGURE THE GENERATOR
-
-    Add the following inside the existing <build><plugins> section of the test project's pom.xml. Do not create a duplicate build or plugins section. Replace com.example.model with your legacy model package.
-
-        <plugin>
-            <groupId>org.jsonschema2pojo</groupId>
-            <artifactId>jsonschema2pojo-maven-plugin</artifactId>
-            <version>1.2.2</version>
-            <configuration>
-                <sourceDirectory>${project.basedir}/src/main/resources/json</sourceDirectory>
-                <outputDirectory>${project.build.directory}/generated-pojos</outputDirectory>
-                <targetPackage>com.example.model</targetPackage>
-                <sourceType>json</sourceType>
-                <annotationStyle>none</annotationStyle>
-                <includeGeneratedAnnotation>false</includeGeneratedAnnotation>
-                <includeGetters>true</includeGetters>
-                <includeSetters>true</includeSetters>
-                <includeConstructors>false</includeConstructors>
-                <includeAdditionalProperties>false</includeAdditionalProperties>
-                <includeHashcodeAndEquals>false</includeHashcodeAndEquals>
-                <includeToString>false</includeToString>
-                <usePrimitives>false</usePrimitives>
-            </configuration>
-            <executions>
-                <execution>
-                    <goals><goal>generate</goal></goals>
-                </execution>
-            </executions>
-        </plugin>
-or
-
-
-<plugin>
-    <groupId>org.openapitools</groupId>
-    <artifactId>openapi-generator-maven-plugin</artifactId>
-    <version>7.12.0</version>
-
-    <executions>
-        <execution>
-            <phase>generate-sources</phase>
-
-            <goals>
-                <goal>generate</goal>
-            </goals>
-
-            <configuration>
-
-                <inputSpec>
-                    ${project.basedir}/src/main/resources/json/swagger.json
-                </inputSpec>
-
-                <generatorName>java</generatorName>
-                <library>resttemplate</library>
-
-                <output>
-                    ${project.build.directory}/generated-pojos
-                </output>
-
-                <modelPackage>
-                    com.example.model
-                </modelPackage>
-
-                <generateModels>true</generateModels>
-                <generateApis>false</generateApis>
-                <generateSupportingFiles>false</generateSupportingFiles>
-
-                <generateModelTests>false</generateModelTests>
-                <generateModelDocumentation>false</generateModelDocumentation>
-
-                <configOptions>
-                    <annotationLibrary>none</annotationLibrary>
-                    <documentationProvider>none</documentationProvider>
-                    <openApiNullable>false</openApiNullable>
-                    <useBeanValidation>false</useBeanValidation>
-                    <performBeanValidation>false</performBeanValidation>
-                    <serializationLibrary>jackson</serializationLibrary>
-                </configOptions>
-
-            </configuration>
-        </execution>
-    </executions>
-</plugin>
-    sourceType=json accepts sample JSON directly. annotationStyle=none disables mapping annotations; the generator does not use Swagger or Lombok. includeGeneratedAnnotation=false prevents generated-marker annotations. Java supplies an implicit no-argument constructor when no constructor is declared. Disabling toString also avoids automatically printing identity data.
-
-    3. GENERATE JAVA FILES
-
-    Open IntelliJ Terminal (Alt+F12), in the test project directory containing pom.xml.
-
-        mvn clean generate-sources
-
-    Windows Maven Wrapper alternative:
-
-        .\mvnw.cmd clean generate-sources
-
-    macOS/Linux Maven Wrapper alternative:
-
-        ./mvnw clean generate-sources
-
-    Maven downloads the generator and its dependencies using your configured repositories. No Spring Boot application startup is needed. Look in:
-
-        target/generated-pojos/com/example/model/
-
-    Example output: CertifiedPerson.java, PersonInfo.java, Name.java, FullName.java. Exact names and types depend on input. If request and response samples produce conflicting class names, generate them separately with distinct packages/output folders.
-
-    4. DOWNLOAD JACKSON RUNTIME JARS
-
-    If the test project already has Jackson 2, reuse its managed dependency versions, provided they are approved and compatible with the legacy Java version. Otherwise add this to the existing <dependencies> section, specifying an approved Jackson 2 version if the project does not manage it:
-
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-        </dependency>
-
-    Run:
-
-        mvn dependency:copy-dependencies "-DincludeGroupIds=com.fasterxml.jackson.core" "-DincludeScope=runtime" "-DoutputDirectory=target/legacy-libs"
-
-    For the wrapper, replace mvn with the appropriate wrapper command above.
-
-    Expected output: jackson-core, jackson-databind, jackson-annotations JARs. Check versions and avoid duplicate or incompatible Jackson JARs. If using Spring Boot with Jackson 3, explicitly select compatible Jackson 2 dependencies for the com.fasterxml.jackson examples here.
-
-    5. COPY TO LEGACY JSP PROJECT
-
-    Copy generated Java files to the matching Java source package. Copy the Jackson JARs to WEB-INF/lib if compatible versions are not already deployed. In IntelliJ, use File > Project Structure > Modules > Dependencies > + > JARs or Directories if necessary. Ensure the deployed WAR includes these libraries.
-
-    Do not copy the generator JARs, Spring Boot JARs, Swagger JARs or Lombok JARs. No pom.xml is needed in the legacy project.
-
-    6. VERIFY THE GENERATED MODELS
-
-    Example plain Java output (illustrative):
-
-        package com.example.model;
-        public class Name {
-            private String type;
-            private FullName fullName;
-            public String getType() { return type; }
-            public void setType(String type) { this.type = type; }
-            public FullName getFullName() { return fullName; }
-            public void setFullName(FullName fullName) { this.fullName = fullName; }
-        }
-
-    Search generated files for @Schema, io.swagger, lombok, @Data, @NoArgsConstructor and @Generated. None should be present with this configuration. Check all imports and compile the generated sources in the legacy project.
-
-    7. TEST JSON MAPPING
-
-        import com.fasterxml.jackson.databind.ObjectMapper;
-        import com.example.model.CertifiedPerson;
-        import java.io.File;
-
-        public class JsonTest {
-            public static void main(String[] args) throws Exception {
-                ObjectMapper mapper = new ObjectMapper();
-                CertifiedPerson person = mapper.readValue(
-                    new File("CertifiedPerson.json"), CertifiedPerson.class);
-                System.out.println("JSON mapping successful");
-            }
-        }
-
-    Use the correct file path and package. Do not print sensitive identity payloads.
-
-    8. CONSUME THE REST API WITHOUT SPRING (JAVA 11+)
-
-        import java.net.URI;
-        import java.net.http.HttpClient;
-        import java.net.http.HttpRequest;
-        import java.net.http.HttpResponse;
-        import java.time.Duration;
-        import java.io.IOException;
-        import com.fasterxml.jackson.databind.ObjectMapper;
-        import com.example.model.CertifiedPerson;
-
-        public class CertifiedPersonService {
-            private static final HttpClient CLIENT = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10)).build();
-            private static final ObjectMapper MAPPER = new ObjectMapper();
-
-            public CertifiedPerson getPerson(String url)
-                    throws IOException, InterruptedException {
-                HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .header("Accept", "application/json")
-                    .timeout(Duration.ofSeconds(30)).GET().build();
-                HttpResponse<String> response = CLIENT.send(request,
-                    HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() != 200) {
-                    throw new IOException("API failed: " + response.statusCode());
+        private ObjectNode infer(JsonNode node, String hint, String path) {
+            ObjectNode schema = M.createObjectNode();
+            if (node.isObject()) {
+                ObjectNode body = objectSchema(node, path);
+                String base = className(hint);
+                String key = base + ":" + body.toString();
+                String name = known.get(key);
+                if (name == null) {
+                    name = base;
+                    int i = 2;
+                    while (!used.add(name)) name = base + i++;
+                    known.put(key, name);
+                    definitions.set(name, body);
                 }
-                return MAPPER.readValue(response.body(), CertifiedPerson.class);
+                return schema.put("$ref", "#/definitions/" + name);
             }
+            if (node.isArray()) {
+                if (node.size() == 0) throw new IllegalArgumentException("Empty array: " + path);
+                ObjectNode items = infer(node.get(0), hint + "Item", path + "[0]");
+                for (int i = 1; i < node.size(); i++) {
+                    if (!items.equals(infer(node.get(i), hint + "Item", path + "[" + i + "]")))
+                        throw new IllegalArgumentException("Mixed array types: " + path);
+                }
+                schema.put("type", "array");
+                schema.set("items", items);
+                return schema;
+            }
+            if (node.isTextual()) return schema.put("type", "string");
+            if (node.isBoolean()) return schema.put("type", "boolean");
+            if (node.isIntegralNumber()) return schema.put("type", "integer");
+            if (node.isFloatingPointNumber()) return schema.put("type", "number");
+            throw new IllegalArgumentException("Unknown or null type: " + path);
         }
 
-    Use a trusted configured HTTPS URL and approved authentication. For POST, serialize the generated request object using MAPPER.writeValueAsString(requestObject), set Content-Type to application/json, and use POST(HttpRequest.BodyPublishers.ofString(json)). Validate expected status codes according to the API contract. For Java 8 use HttpURLConnection instead of java.net.http.HttpClient.
+        private String className(String hint) {
+            StringBuilder b = new StringBuilder();
+            for (String part : hint.split("[^a-zA-Z0-9]+")) {
+                if (!part.isEmpty()) b.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+            }
+            if (b.length() == 0 || !Character.isJavaIdentifierStart(b.charAt(0))) b.insert(0, "Model");
+            return b.toString();
+        }
+    }
 
-    From your existing Servlet or Struts Action, call the service and set the result as a request attribute before forwarding to JSP. Use escaped output and display only authorized fields.
+3. Replace the existing generator plugin
 
-    9. IMPORTANT VALIDATION AND LIMITATIONS
+Remove the previous OpenAPI Generator and jsonschema2pojo executions.
+Add this plugin inside the existing build/plugins section. Do not create
+a second build section. No execution is bound to the lifecycle: this
+allows compiling and running the converter before generating models.
 
-    - Sample JSON generation cannot infer all enum values, missing optional fields, null types, or all possible array element shapes. Compare against the API contract and adjust models.
-    - Without mapping annotations, JSON property names must match JavaBean properties, or configure Jackson naming/mapping explicitly. Unknown properties fail by default in Jackson 2; decide whether ignoring them is appropriate.
-    - Use sanitized local payloads only; do not commit real identity data to source control.
-    - Generator version 1.2.2 is an example, not a claim of latest version. Use your organization's approved repository and dependency versions.
-    - The configuration is intended to generate annotation-free POJOs; it has not been executed against your actual project or JSON files. Verify Maven output and compile before deployment.
+    <plugin>
+        <groupId>org.jsonschema2pojo</groupId>
+        <artifactId>jsonschema2pojo-maven-plugin</artifactId>
+        <version>1.2.2</version>
+        <configuration>
+            <sourceDirectory>${project.build.directory}/pojo-schema</sourceDirectory>
+            <outputDirectory>${project.build.directory}/generated-pojos</outputDirectory>
+            <targetPackage>com.example.model</targetPackage>
+            <sourceType>jsonschema</sourceType>
+            <annotationStyle>none</annotationStyle>
+            <includeGeneratedAnnotation>false</includeGeneratedAnnotation>
+            <includeAdditionalProperties>false</includeAdditionalProperties>
+            <includeGetters>true</includeGetters>
+            <includeSetters>true</includeSetters>
+            <includeConstructors>false</includeConstructors>
+            <includeToString>true</includeToString>
+            <includeHashcodeAndEquals>true</includeHashcodeAndEquals>
+            <usePrimitives>false</usePrimitives>
+            <useLongIntegers>true</useLongIntegers>
+            <serializable>true</serializable>
+        </configuration>
+    </plugin>
 
-    Reference: https://github.com/joelittlejohn/jsonschema2pojo
+Replace com.example.model with your legacy package. No Mustache files
+are needed with jsonschema2pojo.
+
+4. Run in IntelliJ (Windows)
+
+1.  Run mvn clean FIRST (or ..cmd clean).
+
+2.  Reload Maven in IntelliJ.
+
+3.  Open JsonToSchemaConverter.java and run its main method using the
+    green arrow. Working directory must be the test project root.
+
+4.  Confirm target/pojo-schema/PiqsResponse.json exists and contains
+    definitions and $ref.
+
+5.  In IntelliJ terminal run:
+
+    mvn jsonschema2pojo:generate
+
+Do NOT run mvn clean between steps 3 and 5; it deletes the generated
+schema. On subsequent runs repeat all steps. Use only the schema output
+directory as generator input, not the original examples.
+
+5. Expected output and validation
+
+    target/generated-pojos/com/example/model/PiqsResponse.java
+    target/generated-pojos/com/example/model/Name.java
+    target/generated-pojos/com/example/model/FullName.java
+    target/generated-pojos/com/example/model/Consular.java
+
+Names depend on the actual input. Identical same-name nested objects
+should share a definition. Different structures intentionally remain
+separate. Inspect generated types before copying. Getters/setters,
+implicit no-arg constructors, equals/hashCode and toString are retained.
+No Swagger, Lombok or Jackson annotations are requested.
+
+PowerShell check:
+
+    Get-ChildItem target/generated-pojos -Recurse -Filter *.java | Select-String 'io\.swagger|lombok|javax\.annotation|jakarta\.annotation|com\.fasterxml\.jackson|@Schema'
+
+Expected: no matches. Review any matches. Check the JSON property
+isPersonInformationChanged in particular: JavaBean naming can change
+boolean property names. Test deserialization and serialization with the
+exact wire names; use @JsonProperty or a Jackson mix-in if needed.
+
+6. Copy Jackson dependencies
+
+If the test project uses Jackson 2, run:
+
+    mvn dependency:copy-dependencies "-DincludeGroupIds=com.fasterxml.jackson.core" "-DoutputDirectory=target/legacy-libs"
+
+Copy compatible jackson-core, jackson-databind and jackson-annotations
+JARs to legacy WEB-INF/lib only if not already available. Verify Java
+compatibility and avoid duplicate versions. Copy generated Java source
+files to the legacy source package. Add JARs to the IDE classpath if
+necessary.
+
+7. Test JSON mapping and consume API
+
+    ObjectMapper mapper = new ObjectMapper();
+    PiqsResponse result = mapper.readValue(jsonResponse, PiqsResponse.class);
+
+For Java 11+ use java.net.http.HttpClient with a configured trusted
+endpoint, appropriate authentication and timeouts; check HTTP status
+before mapping the body. For Java 8 use HttpURLConnection. Do not
+disable TLS validation or log response bodies.
+
+8. Limitations and production checks
+
+Sample JSON does not reveal all optional fields, enum values,
+nullability, numeric ranges or polymorphic types. Review against the
+actual API contract. The converter deliberately rejects ambiguous
+arrays/nulls; supply representative sanitized values or explicitly
+define their schema. It does not merge differently named objects or
+distinct structures. Same-name matching is a heuristic, not proof of
+semantic equivalence. Generated toString() may expose names, SSNs, birth
+dates and tokens: retain the method if required but redact sensitive
+fields or return a constant summary before production; never log raw
+model instances. This setup has not been executed against your full
+piqs.json or enterprise Maven repository. Generator version 1.2.2 is an
+example pinned version, subject to organizational approval.
