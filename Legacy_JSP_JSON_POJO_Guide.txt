@@ -210,17 +210,112 @@ endpoint, appropriate authentication and timeouts; check HTTP status
 before mapping the body. For Java 8 use HttpURLConnection. Do not
 disable TLS validation or log response bodies.
 
-8. Limitations and production checks
+Generate only selected PIQS Java models
 
-Sample JSON does not reveal all optional fields, enum values,
-nullability, numeric ranges or polymorphic types. Review against the
-actual API contract. The converter deliberately rejects ambiguous
-arrays/nulls; supply representative sanitized values or explicitly
-define their schema. It does not merge differently named objects or
-distinct structures. Same-name matching is a heuristic, not proof of
-semantic equivalence. Generated toString() may expose names, SSNs, birth
-dates and tokens: retain the method if required but redact sensitive
-fields or return a constant summary before production; never log raw
-model instances. This setup has not been executed against your full
-piqs.json or enterprise Maven repository. Generator version 1.2.2 is an
-example pinned version, subject to organizational approval.
+1. Create JsonFilter.java in your Spring Boot test project
+
+Add your existing package declaration if needed. Run this class using
+IntelliJ. It requires Jackson 2 (ObjectMapper).
+
+    import com.fasterxml.jackson.databind.JsonNode;
+    import com.fasterxml.jackson.databind.ObjectMapper;
+    import com.fasterxml.jackson.databind.node.ObjectNode;
+    import java.io.File;
+
+    public class JsonFilter {
+        public static void main(String[] args) throws Exception {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode original = mapper.readTree(new File(
+                "src/main/resources/json/piqs.json"));
+
+            // Use "" for root, or e.g. "/personInfo" for a nested parent.
+            String parentPointer = "";
+            JsonNode parent = original.at(parentPointer);
+            if (!parent.isObject()) {
+                throw new IllegalArgumentException("Invalid parent path");
+            }
+
+            String[] requiredFields = {
+                "certifiedCitizen", "certifiedIdentity", "highRisk",
+                "marriages", "military"
+            };
+
+            ObjectNode filtered = mapper.createObjectNode();
+            for (String field : requiredFields) {
+                JsonNode value = parent.get(field);
+                if (value == null || value.isNull()) {
+                    throw new IllegalArgumentException(
+                        "Missing or null sample field: " + field);
+                }
+                filtered.set(field, value.deepCopy());
+            }
+
+            File output = new File(
+                "src/main/resources/filtered/PiqsResponse.json");
+            output.getParentFile().mkdirs();
+            mapper.writerWithDefaultPrettyPrinter().writeValue(output, filtered);
+            System.out.println("Filtered JSON generated successfully");
+        }
+    }
+
+If the selected fields are nested in the actual response, set
+parentPointer to their actual JSON Pointer. The generated PiqsResponse
+then represents that nested object, not the entire response; deserialize
+the corresponding node or retain the original wrapper model. The full
+response structure was not provided.
+
+2. Change the existing jsonschema2pojo plugin configuration
+
+Replace the existing configuration (keep the plugin version 1.2.2 and
+generate execution):
+
+    <configuration>
+        <sourceDirectory>${project.basedir}/src/main/resources/filtered</sourceDirectory>
+        <outputDirectory>${project.build.directory}/generated-pojos</outputDirectory>
+        <targetPackage>com.example.model</targetPackage>
+        <sourceType>json</sourceType>
+        <annotationStyle>none</annotationStyle>
+        <includeGeneratedAnnotation>false</includeGeneratedAnnotation>
+        <includeAdditionalProperties>false</includeAdditionalProperties>
+        <includeGetters>true</includeGetters>
+        <includeSetters>true</includeSetters>
+        <includeToString>true</includeToString>
+        <includeHashcodeAndEquals>true</includeHashcodeAndEquals>
+        <includeConstructors>false</includeConstructors>
+        <usePrimitives>false</usePrimitives>
+        <serializable>true</serializable>
+        <initializeCollections>false</initializeCollections>
+    </configuration>
+
+Replace com.example.model with your legacy package. Keep only the
+desired filtered input file in the filtered directory. No explicit
+constructor is needed because Java supplies a default constructor when
+none is declared.
+
+3. Run generation
+
+Run JsonFilter.main() first, then in IntelliJ terminal:
+
+    mvn clean jsonschema2pojo:generate
+    mvn compile
+
+Output: target/generated-pojos/com/example/model (adjust for your
+package). Copy only the generated .java files to the legacy project. No
+model JAR is needed.
+
+4. REST response mapping
+
+    import com.fasterxml.jackson.databind.ObjectMapper;
+    import com.fasterxml.jackson.databind.DeserializationFeature;
+
+    ObjectMapper mapper = new ObjectMapper();
+    mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    PiqsResponse result = mapper.readValue(responseBody, PiqsResponse.class);
+
+For a nested parent instead:
+
+    PiqsResponse result = mapper.treeToValue(
+        mapper.readTree(responseBody).at(parentPointer), PiqsResponse.class);
+
+If using RestTemplate, configure its Jackson message converter with this
+mapper instead. Validate required fields separately.
