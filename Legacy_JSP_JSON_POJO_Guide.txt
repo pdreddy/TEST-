@@ -1,261 +1,39 @@
-private static int[] differingPositions(String left,
-                                        String right) {
+private static String soundex(String value) {
 
-    if (left == null || right == null
-            || left.length() != right.length()) {
-        throw new IllegalArgumentException(
-                "Values must have equal lengths");
+    String name = compress(value);
+
+    if (name.isEmpty()) {
+        return "";
     }
 
-    int[] positions = new int[left.length()];
-    int count = 0;
+    String codes = "01230120022455012623010202";
 
-    for (int i = 0; i < left.length(); i++) {
-        if (left.charAt(i) != right.charAt(i)) {
-            positions[count++] = i;
-        }
-    }
+    StringBuilder result = new StringBuilder();
+    result.append(name.charAt(0));
 
-    return Arrays.copyOf(positions, count);
-}
+    char previous = codes.charAt(name.charAt(0) - 'A');
 
+    for (int i = 1; i < name.length()
+            && result.length() < 4; i++) {
 
-private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
+        char ch = name.charAt(i);
 
-    if (cspDob == null || record == null) {
-        return LEVEL_FAIL;
-    }
-
-    // Invalid DOB: matching year and month
-    if (record.hasInvalidDob()) {
-        return cspDob.getYear() == record.getInvalidDobYear()
-                && cspDob.getMonthValue() == record.getInvalidDobMonth()
-                ? LEVEL_NORMALIZED : LEVEL_FAIL;
-    }
-
-    LocalDate numidentDob = record.getDateOfBirth();
-
-    if (numidentDob == null) {
-        return LEVEL_FAIL;
-    }
-
-    // Exact DOB match - Level 1
-    if (cspDob.equals(numidentDob)) {
-        return LEVEL_CURRENT;
-    }
-
-    String csp = yyyymmdd(cspDob);
-    String numident = yyyymmdd(numidentDob);
-
-    if (csp.length() != 8 || numident.length() != 8) {
-        return LEVEL_FAIL;
-    }
-
-    int[] differences = differingPositions(csp, numident);
-
-    // One digit different - Level 3
-    if (differences.length == 1) {
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // Two adjacent digits transposed - Level 3
-    if (differences.length == 2
-            && differences[1] == differences[0] + 1
-            && csp.charAt(differences[0])
-                    == numident.charAt(differences[1])
-            && csp.charAt(differences[1])
-                    == numident.charAt(differences[0])) {
-
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // Month and day swapped with the same year - Level 3
-    boolean sameYear =
-            cspDob.getYear() == numidentDob.getYear();
-
-    boolean monthDaySwapped =
-            cspDob.getMonthValue() == numidentDob.getDayOfMonth()
-            && cspDob.getDayOfMonth() == numidentDob.getMonthValue();
-
-    if (sameYear && monthDaySwapped) {
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // No matching DOB rule - Level 9
-    return LEVEL_FAIL;
-}
-
-
-
-
-
-
-import java.io.*;
-import java.net.URI;
-import java.net.URLConnection;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.util.*;
-
-public class NicknameConverter {
-
-    public static void main(String[] args) throws Exception {
-
-        String url = "https://raw.githubusercontent.com/"
-                + "carltonnorthern/nicknames/master/names.csv";
-
-        Path input = Path.of(
-                "src/main/resources/nickname-pairs.properties");
-
-        Path output = Path.of(
-                "nickname-pairs-updated.properties");
-
-        Map<String, String> pairs = new LinkedHashMap<>();
-
-        // Load existing nickname pairs
-        if (Files.exists(input)) {
-
-            Properties props = new Properties();
-
-            try (InputStream in = Files.newInputStream(input)) {
-                props.load(in);
-            }
-
-            for (String pair : props.getProperty(
-                    "nickname.pairs", "").split(",")) {
-
-                String[] names = pair.split(":", -1);
-
-                if (names.length == 2) {
-                    addPair(pairs, names[0], names[1]);
-                }
-            }
+        if (ch == 'H' || ch == 'W') {
+            continue;
         }
 
-        int existingCount = pairs.size();
+        char current = codes.charAt(ch - 'A');
 
-        // Read directly from GitHub
-        URLConnection connection = URI.create(url)
-                .toURL().openConnection();
-
-        connection.setConnectTimeout(10000);
-        connection.setReadTimeout(30000);
-
-        int ignored = 0;
-
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(
-                        connection.getInputStream(),
-                        StandardCharsets.UTF_8))) {
-
-            reader.readLine(); // Skip header
-
-            String line;
-
-            while ((line = reader.readLine()) != null) {
-
-                String[] columns = line.split(",", -1);
-
-                if (columns.length != 3
-                        || !"has_nickname".equals(columns[1].trim())) {
-                    continue;
-                }
-
-                String name1 = columns[0].trim()
-                        .toUpperCase(Locale.ROOT);
-
-                String name2 = columns[2].trim()
-                        .toUpperCase(Locale.ROOT);
-
-                // Ignore if first three characters match
-                if (name1.length() >= 3
-                        && name2.length() >= 3
-                        && name1.substring(0, 3)
-                                .equals(name2.substring(0, 3))) {
-
-                    ignored++;
-                    continue;
-                }
-
-                addPair(pairs, name1, name2);
-            }
+        if (current != '0' && current != previous) {
+            result.append(current);
         }
 
-        // Generate required properties format
-        String content = "nickname.pairs=\\\n    "
-                + String.join(",\\\n    ", pairs.values())
-                + "\n";
-
-        Files.writeString(
-                output, content, StandardCharsets.UTF_8);
-
-        System.out.println("Existing pairs: " + existingCount);
-        System.out.println("Prefix matches ignored: " + ignored);
-        System.out.println("New unique pairs: "
-                + (pairs.size() - existingCount));
-        System.out.println("Total unique pairs: " + pairs.size());
-        System.out.println("Generated: " + output.toAbsolutePath());
+        previous = current;
     }
 
-    private static void addPair(Map<String, String> pairs,
-                                String left, String right) {
-
-        String a = left.trim().toUpperCase(Locale.ROOT);
-        String b = right.trim().toUpperCase(Locale.ROOT);
-
-        if (a.isEmpty() || b.isEmpty() || a.equals(b)) {
-            return;
-        }
-
-        // Remove forward and reverse duplicates
-        String key = a.compareTo(b) <= 0
-                ? a + ":" + b
-                : b + ":" + a;
-
-        pairs.putIfAbsent(key, a + ":" + b);
+    while (result.length() < 4) {
+        result.append('0');
     }
+
+    return result.toString();
 }
-
-String expectedDecision = sample.expectedT6.trim();
-String actualDecision = result.getDecision().name();
-
-if ("FAIL".equals(expectedDecision)) {
-    assertFalse(result.isPass(),
-            "Sample " + sample.sampleId + " expected FAIL");
-} else {
-    assertEquals(expectedDecision, actualDecision,
-            "T6 outcome did not match expected sample-level test-vector");
-}
-int candidateFirst = firstNameLevel(
-        csp.getFirstName(),
-        csp.getMiddleName(),
-        record.getFirstName(),
-        record.getMiddleName(),
-        NICKNAME_MAP);
-
-int candidateLast = lastNameLevel(
-        csp.getLastName(),
-        csp.getMiddleName(),
-        record.getLastName(),
-        record.getMiddleName());
-
-if (namesAreReversed) {
-    candidateFirst = Math.min(candidateFirst, LEVEL_NORMALIZED);
-    candidateLast = Math.min(candidateLast, LEVEL_NORMALIZED);
-}
-
-
-if (Math.min(csp.length(), numident.length()) >= 4
-        && levenshteinDistance(csp, numident) <= 1) {
-
-    return LEVEL_TOLERANCE_EDIT_DISTANCE;
-}
-
-// NEW: Level 5 - Soundex matching
-if (!csp.isEmpty() && !numident.isEmpty()
-        && soundex(csp).equals(soundex(numident))) {
-
-    return LEVEL_TOLERANCE_SOUNDEX;
-}
-
-return LEVEL_FAIL;
