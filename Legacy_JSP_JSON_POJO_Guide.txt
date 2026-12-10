@@ -226,3 +226,20 @@ if ("FAIL".equals(expectedDecision)) {
     assertEquals(expectedDecision, actualDecision,
             "T6 outcome did not match expected sample-level test-vector");
 }
+int candidateFirst = firstNameLevel(
+        csp.getFirstName(),
+        csp.getMiddleName(),
+        record.getFirstName(),
+        record.getMiddleName(),
+        NICKNAME_MAP);
+
+int candidateLast = lastNameLevel(
+        csp.getLastName(),
+        csp.getMiddleName(),
+        record.getLastName(),
+        record.getMiddleName());
+
+if (namesAreReversed) {
+    candidateFirst = Math.min(candidateFirst, LEVEL_NORMALIZED);
+    candidateLast = Math.min(candidateLast, LEVEL_NORMALIZED);
+}
