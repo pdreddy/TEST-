@@ -243,3 +243,19 @@ if (namesAreReversed) {
     candidateFirst = Math.min(candidateFirst, LEVEL_NORMALIZED);
     candidateLast = Math.min(candidateLast, LEVEL_NORMALIZED);
 }
+
+
+if (Math.min(csp.length(), numident.length()) >= 4
+        && levenshteinDistance(csp, numident) <= 1) {
+
+    return LEVEL_TOLERANCE_EDIT_DISTANCE;
+}
+
+// NEW: Level 5 - Soundex matching
+if (!csp.isEmpty() && !numident.isEmpty()
+        && soundex(csp).equals(soundex(numident))) {
+
+    return LEVEL_TOLERANCE_SOUNDEX;
+}
+
+return LEVEL_FAIL;
