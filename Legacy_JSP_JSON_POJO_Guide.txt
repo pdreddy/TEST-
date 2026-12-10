@@ -1,4 +1,10 @@
-
+/**
+ * DOB matching rules:
+ * - Exact match: Level 1.
+ * - Invalid NUMIDENT DOB with matching year and month: Level 2.
+ * - +/- 1 calendar day: Level 3.
+ * - All other differences: Level 9.
+ */
 private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
 
     if (record.hasInvalidDob()) {
@@ -13,10 +19,10 @@ private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
         return LEVEL_CURRENT;
     }
 
-    long daysDifference = Math.abs(
-            java.time.temporal.ChronoUnit.DAYS.between(cspDob, numidentDob));
+    if (cspDob.plusDays(1).equals(numidentDob)
+            || cspDob.minusDays(1).equals(numidentDob)) {
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
 
-    return daysDifference == 1
-            ? LEVEL_TOLERANCE_NICKNAME_OR_DOB
-            : LEVEL_FAIL;
+    return LEVEL_FAIL;
 }
