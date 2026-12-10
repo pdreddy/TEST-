@@ -1,12 +1,10 @@
-/**
- * DOB matching rules:
- * - Exact match: Level 1.
- * - Invalid NUMIDENT DOB with matching year and month: Level 2.
- * - +/- 1 calendar day: Level 3.
- * - All other differences: Level 9.
- */
 private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
 
+    if (cspDob == null || record == null) {
+        return LEVEL_FAIL;
+    }
+
+    // Level 2: Invalid NUMIDENT DOB - match year and month.
     if (record.hasInvalidDob()) {
         return cspDob.getYear() == record.getInvalidDobYear().intValue()
                 && cspDob.getMonthValue() == record.getInvalidDobMonth().intValue()
@@ -15,12 +13,24 @@ private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
 
     LocalDate numidentDob = record.getDateOfBirth();
 
+    if (numidentDob == null) {
+        return LEVEL_FAIL;
+    }
+
+    // Level 1: Exact DOB match.
     if (cspDob.equals(numidentDob)) {
         return LEVEL_CURRENT;
     }
 
-    if (cspDob.plusDays(1).equals(numidentDob)
-            || cspDob.minusDays(1).equals(numidentDob)) {
+    // Level 3: +/- 1 calendar day.
+    if (Math.abs(cspDob.toEpochDay() - numidentDob.toEpochDay()) == 1) {
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // Level 3: Month and day swapped within the same year.
+    if (cspDob.getYear() == numidentDob.getYear()
+            && cspDob.getMonthValue() == numidentDob.getDayOfMonth()
+            && cspDob.getDayOfMonth() == numidentDob.getMonthValue()) {
         return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
     }
 
