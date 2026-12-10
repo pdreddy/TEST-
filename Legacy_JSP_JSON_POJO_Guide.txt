@@ -1,8 +1,34 @@
-if (!sample.expectedT6.equals(result.getDecision().name())) {
-    System.out.println("Sample ID: " + sample.sampleId);
-    System.out.println("Expected: " + sample.expectedT6);
-    System.out.println("Actual: " + result.getDecision());
-    System.out.println("First Name Level: " + result.getFirstNameLevel());
-    System.out.println("Last Name Level: " + result.getLastNameLevel());
-    System.out.println("DOB Level: " + result.getDobLevel());
+@Order(7)
+@Test
+@EnabledIfSystemProperty(
+        named = "fullVectorRegression",
+        matches = "true")
+void everySampleDecisionMatchesWorkbook() {
+
+    List<SampleCase> cases = loadSampleCases();
+    List<String> failures = new ArrayList<>();
+
+    for (SampleCase sample : cases) {
+
+        T6IdentityMatcher.MatchResult result =
+                T6IdentityMatcher.evaluate(
+                        sample.csp, sample.records, false);
+
+        if (!sample.expectedT6.equals(result.getDecision().name())) {
+
+            failures.add(
+                    "Sample ID: " + sample.sampleId
+                    + " | Expected: " + sample.expectedT6
+                    + " | Actual: " + result.getDecision()
+                    + " | First Name Level: " + result.getFirstNameLevel()
+                    + " | Last Name Level: " + result.getLastNameLevel()
+                    + " | DOB Level: " + result.getDobLevel()
+            );
+        }
+    }
+
+    failures.forEach(System.out::println);
+
+    assertTrue(failures.isEmpty(),
+            String.join("\n", failures));
 }
