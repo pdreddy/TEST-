@@ -1,14 +1,15 @@
-private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
+private static int dobLevel(LocalDate cspDob,
+                            NumidentRecord record) {
 
     if (cspDob == null || record == null) {
         return LEVEL_FAIL;
     }
 
-    // Level 2: Invalid NUMIDENT DOB - match year and month.
+    // 1. Invalid NUMIDENT DOB
     if (record.hasInvalidDob()) {
-        return cspDob.getYear() == record.getInvalidDobYear().intValue()
-                && cspDob.getMonthValue() == record.getInvalidDobMonth().intValue()
-                ? LEVEL_NORMALIZED : LEVEL_FAIL;
+        return cspDob.getYear() == record.getInvalidDobYear()
+            && cspDob.getMonthValue() == record.getInvalidDobMonth()
+            ? LEVEL_NORMALIZED : LEVEL_FAIL;
     }
 
     LocalDate numidentDob = record.getDateOfBirth();
@@ -17,20 +18,51 @@ private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
         return LEVEL_FAIL;
     }
 
-    // Level 1: Exact DOB match.
+    // 2. Exact DOB match
     if (cspDob.equals(numidentDob)) {
         return LEVEL_CURRENT;
     }
 
-    // Level 3: +/- 1 calendar day.
-    if (Math.abs(cspDob.toEpochDay() - numidentDob.toEpochDay()) == 1) {
+    long dayDifference = Math.abs(
+        cspDob.toEpochDay() - numidentDob.toEpochDay()
+    );
+
+    // 3. Allow +/- 1 calendar day
+    if (dayDifference == 1) {
         return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
     }
 
-    // Level 3: Month and day swapped within the same year.
+    // 4. Explicitly reject +/- 2 calendar days
+    if (dayDifference == 2) {
+        return LEVEL_FAIL;
+    }
+
+    String csp = yyyymmdd(cspDob);
+    String numident = yyyymmdd(numidentDob);
+
+    int[] differences = differingPositions(csp, numident);
+
+    // 5. One digit differs
+    if (differences.length == 1) {
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // 6. Adjacent digit transposition
+    if (differences.length == 2
+        && differences[1] == differences[0] + 1
+        && csp.charAt(differences[0])
+            == numident.charAt(differences[1])
+        && csp.charAt(differences[1])
+            == numident.charAt(differences[0])) {
+
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // 7. Month and day swap within the same year
     if (cspDob.getYear() == numidentDob.getYear()
-            && cspDob.getMonthValue() == numidentDob.getDayOfMonth()
-            && cspDob.getDayOfMonth() == numidentDob.getMonthValue()) {
+        && cspDob.getMonthValue() == numidentDob.getDayOfMonth()
+        && cspDob.getDayOfMonth() == numidentDob.getMonthValue()) {
+
         return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
     }
 
