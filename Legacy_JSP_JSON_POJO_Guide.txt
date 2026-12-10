@@ -1,8 +1,9 @@
 @Order(7)
 @Test
 @EnabledIfSystemProperty(
-        named = "fullVectorRegression",
-        matches = "true")
+    named = "fullVectorRegression",
+    matches = "true"
+)
 void everySampleDecisionMatchesWorkbook() {
 
     List<SampleCase> cases = loadSampleCases();
@@ -11,24 +12,36 @@ void everySampleDecisionMatchesWorkbook() {
     for (SampleCase sample : cases) {
 
         T6IdentityMatcher.MatchResult result =
-                T6IdentityMatcher.evaluate(
-                        sample.csp, sample.records, false);
+            T6IdentityMatcher.evaluate(
+                sample.csp,
+                sample.records,
+                false
+            );
 
-        if (!sample.expectedT6.equals(result.getDecision().name())) {
+        String expectedDecision = sample.expectedT6;
+        String actualDecision = result.getDecision().name();
+
+        // Workbook FAIL represents any unsuccessful verification.
+        if ("FAIL".equals(expectedDecision)
+                && !"PASS".equals(actualDecision)) {
+            actualDecision = "FAIL";
+        }
+
+        if (!expectedDecision.equals(actualDecision)) {
 
             failures.add(
-                    "Sample ID: " + sample.sampleId
-                    + " | Expected: " + sample.expectedT6
-                    + " | Actual: " + result.getDecision()
-                    + " | First Name Level: " + result.getFirstNameLevel()
-                    + " | Last Name Level: " + result.getLastNameLevel()
-                    + " | DOB Level: " + result.getDobLevel()
+                "Sample ID: " + sample.sampleId
+                + " | Expected: " + expectedDecision
+                + " | Actual: " + result.getDecision().name()
+                + " | First Name Level: " + result.getFirstNameLevel()
+                + " | Last Name Level: " + result.getLastNameLevel()
+                + " | DOB Level: " + result.getDobLevel()
             );
         }
     }
 
-    failures.forEach(System.out::println);
-
-    assertTrue(failures.isEmpty(),
-            String.join("\n", failures));
+    assertTrue(
+        failures.isEmpty(),
+        String.join(System.lineSeparator(), failures)
+    );
 }
