@@ -215,3 +215,14 @@ public class NicknameConverter {
         pairs.putIfAbsent(key, a + ":" + b);
     }
 }
+
+String expectedDecision = sample.expectedT6.trim();
+String actualDecision = result.getDecision().name();
+
+if ("FAIL".equals(expectedDecision)) {
+    assertFalse(result.isPass(),
+            "Sample " + sample.sampleId + " expected FAIL");
+} else {
+    assertEquals(expectedDecision, actualDecision,
+            "T6 outcome did not match expected sample-level test-vector");
+}
