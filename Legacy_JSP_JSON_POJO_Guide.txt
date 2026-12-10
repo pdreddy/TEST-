@@ -1,47 +1,217 @@
-@Order(7)
-@Test
-@EnabledIfSystemProperty(
-    named = "fullVectorRegression",
-    matches = "true"
-)
-void everySampleDecisionMatchesWorkbook() {
+private static int[] differingPositions(String left,
+                                        String right) {
 
-    List<SampleCase> cases = loadSampleCases();
-    List<String> failures = new ArrayList<>();
+    if (left == null || right == null
+            || left.length() != right.length()) {
+        throw new IllegalArgumentException(
+                "Values must have equal lengths");
+    }
 
-    for (SampleCase sample : cases) {
+    int[] positions = new int[left.length()];
+    int count = 0;
 
-        T6IdentityMatcher.MatchResult result =
-            T6IdentityMatcher.evaluate(
-                sample.csp,
-                sample.records,
-                false
-            );
-
-        String expectedDecision = sample.expectedT6;
-        String actualDecision = result.getDecision().name();
-
-        // Workbook FAIL represents any unsuccessful verification.
-        if ("FAIL".equals(expectedDecision)
-                && !"PASS".equals(actualDecision)) {
-            actualDecision = "FAIL";
-        }
-
-        if (!expectedDecision.equals(actualDecision)) {
-
-            failures.add(
-                "Sample ID: " + sample.sampleId
-                + " | Expected: " + expectedDecision
-                + " | Actual: " + result.getDecision().name()
-                + " | First Name Level: " + result.getFirstNameLevel()
-                + " | Last Name Level: " + result.getLastNameLevel()
-                + " | DOB Level: " + result.getDobLevel()
-            );
+    for (int i = 0; i < left.length(); i++) {
+        if (left.charAt(i) != right.charAt(i)) {
+            positions[count++] = i;
         }
     }
 
-    assertTrue(
-        failures.isEmpty(),
-        String.join(System.lineSeparator(), failures)
-    );
+    return Arrays.copyOf(positions, count);
+}
+
+
+private static int dobLevel(LocalDate cspDob, NumidentRecord record) {
+
+    if (cspDob == null || record == null) {
+        return LEVEL_FAIL;
+    }
+
+    // Invalid DOB: matching year and month
+    if (record.hasInvalidDob()) {
+        return cspDob.getYear() == record.getInvalidDobYear()
+                && cspDob.getMonthValue() == record.getInvalidDobMonth()
+                ? LEVEL_NORMALIZED : LEVEL_FAIL;
+    }
+
+    LocalDate numidentDob = record.getDateOfBirth();
+
+    if (numidentDob == null) {
+        return LEVEL_FAIL;
+    }
+
+    // Exact DOB match - Level 1
+    if (cspDob.equals(numidentDob)) {
+        return LEVEL_CURRENT;
+    }
+
+    String csp = yyyymmdd(cspDob);
+    String numident = yyyymmdd(numidentDob);
+
+    if (csp.length() != 8 || numident.length() != 8) {
+        return LEVEL_FAIL;
+    }
+
+    int[] differences = differingPositions(csp, numident);
+
+    // One digit different - Level 3
+    if (differences.length == 1) {
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // Two adjacent digits transposed - Level 3
+    if (differences.length == 2
+            && differences[1] == differences[0] + 1
+            && csp.charAt(differences[0])
+                    == numident.charAt(differences[1])
+            && csp.charAt(differences[1])
+                    == numident.charAt(differences[0])) {
+
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // Month and day swapped with the same year - Level 3
+    boolean sameYear =
+            cspDob.getYear() == numidentDob.getYear();
+
+    boolean monthDaySwapped =
+            cspDob.getMonthValue() == numidentDob.getDayOfMonth()
+            && cspDob.getDayOfMonth() == numidentDob.getMonthValue();
+
+    if (sameYear && monthDaySwapped) {
+        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
+    }
+
+    // No matching DOB rule - Level 9
+    return LEVEL_FAIL;
+}
+
+
+
+
+
+
+import java.io.*;
+import java.net.URI;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+
+public class NicknameConverter {
+
+    public static void main(String[] args) throws Exception {
+
+        String url = "https://raw.githubusercontent.com/"
+                + "carltonnorthern/nicknames/master/names.csv";
+
+        Path input = Path.of(
+                "src/main/resources/nickname-pairs.properties");
+
+        Path output = Path.of(
+                "nickname-pairs-updated.properties");
+
+        Map<String, String> pairs = new LinkedHashMap<>();
+
+        // Load existing nickname pairs
+        if (Files.exists(input)) {
+
+            Properties props = new Properties();
+
+            try (InputStream in = Files.newInputStream(input)) {
+                props.load(in);
+            }
+
+            for (String pair : props.getProperty(
+                    "nickname.pairs", "").split(",")) {
+
+                String[] names = pair.split(":", -1);
+
+                if (names.length == 2) {
+                    addPair(pairs, names[0], names[1]);
+                }
+            }
+        }
+
+        int existingCount = pairs.size();
+
+        // Read directly from GitHub
+        URLConnection connection = URI.create(url)
+                .toURL().openConnection();
+
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(30000);
+
+        int ignored = 0;
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(
+                        connection.getInputStream(),
+                        StandardCharsets.UTF_8))) {
+
+            reader.readLine(); // Skip header
+
+            String line;
+
+            while ((line = reader.readLine()) != null) {
+
+                String[] columns = line.split(",", -1);
+
+                if (columns.length != 3
+                        || !"has_nickname".equals(columns[1].trim())) {
+                    continue;
+                }
+
+                String name1 = columns[0].trim()
+                        .toUpperCase(Locale.ROOT);
+
+                String name2 = columns[2].trim()
+                        .toUpperCase(Locale.ROOT);
+
+                // Ignore if first three characters match
+                if (name1.length() >= 3
+                        && name2.length() >= 3
+                        && name1.substring(0, 3)
+                                .equals(name2.substring(0, 3))) {
+
+                    ignored++;
+                    continue;
+                }
+
+                addPair(pairs, name1, name2);
+            }
+        }
+
+        // Generate required properties format
+        String content = "nickname.pairs=\\\n    "
+                + String.join(",\\\n    ", pairs.values())
+                + "\n";
+
+        Files.writeString(
+                output, content, StandardCharsets.UTF_8);
+
+        System.out.println("Existing pairs: " + existingCount);
+        System.out.println("Prefix matches ignored: " + ignored);
+        System.out.println("New unique pairs: "
+                + (pairs.size() - existingCount));
+        System.out.println("Total unique pairs: " + pairs.size());
+        System.out.println("Generated: " + output.toAbsolutePath());
+    }
+
+    private static void addPair(Map<String, String> pairs,
+                                String left, String right) {
+
+        String a = left.trim().toUpperCase(Locale.ROOT);
+        String b = right.trim().toUpperCase(Locale.ROOT);
+
+        if (a.isEmpty() || b.isEmpty() || a.equals(b)) {
+            return;
+        }
+
+        // Remove forward and reverse duplicates
+        String key = a.compareTo(b) <= 0
+                ? a + ":" + b
+                : b + ":" + a;
+
+        pairs.putIfAbsent(key, a + ":" + b);
+    }
 }
