@@ -1,70 +1,8 @@
-private static int dobLevel(LocalDate cspDob,
-                            NumidentRecord record) {
-
-    if (cspDob == null || record == null) {
-        return LEVEL_FAIL;
-    }
-
-    // 1. Invalid NUMIDENT DOB
-    if (record.hasInvalidDob()) {
-        return cspDob.getYear() == record.getInvalidDobYear()
-            && cspDob.getMonthValue() == record.getInvalidDobMonth()
-            ? LEVEL_NORMALIZED : LEVEL_FAIL;
-    }
-
-    LocalDate numidentDob = record.getDateOfBirth();
-
-    if (numidentDob == null) {
-        return LEVEL_FAIL;
-    }
-
-    // 2. Exact DOB match
-    if (cspDob.equals(numidentDob)) {
-        return LEVEL_CURRENT;
-    }
-
-    long dayDifference = Math.abs(
-        cspDob.toEpochDay() - numidentDob.toEpochDay()
-    );
-
-    // 3. Allow +/- 1 calendar day
-    if (dayDifference == 1) {
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // 4. Explicitly reject +/- 2 calendar days
-    if (dayDifference == 2) {
-        return LEVEL_FAIL;
-    }
-
-    String csp = yyyymmdd(cspDob);
-    String numident = yyyymmdd(numidentDob);
-
-    int[] differences = differingPositions(csp, numident);
-
-    // 5. One digit differs
-    if (differences.length == 1) {
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // 6. Adjacent digit transposition
-    if (differences.length == 2
-        && differences[1] == differences[0] + 1
-        && csp.charAt(differences[0])
-            == numident.charAt(differences[1])
-        && csp.charAt(differences[1])
-            == numident.charAt(differences[0])) {
-
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    // 7. Month and day swap within the same year
-    if (cspDob.getYear() == numidentDob.getYear()
-        && cspDob.getMonthValue() == numidentDob.getDayOfMonth()
-        && cspDob.getDayOfMonth() == numidentDob.getMonthValue()) {
-
-        return LEVEL_TOLERANCE_NICKNAME_OR_DOB;
-    }
-
-    return LEVEL_FAIL;
+if (!sample.expectedT6.equals(result.getDecision().name())) {
+    System.out.println("Sample ID: " + sample.sampleId);
+    System.out.println("Expected: " + sample.expectedT6);
+    System.out.println("Actual: " + result.getDecision());
+    System.out.println("First Name Level: " + result.getFirstNameLevel());
+    System.out.println("Last Name Level: " + result.getLastNameLevel());
+    System.out.println("DOB Level: " + result.getDobLevel());
 }
