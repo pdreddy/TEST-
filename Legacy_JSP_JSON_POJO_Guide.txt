@@ -1,1 +1,1 @@
- yes, the current implementation covers all the mentioned scenarios, including first/middle-name swaps, surname components carried in the middle name, joined middle and last names, and reversed first/last names. These are handled under normalized matching without consuming the tolerance budget.
+
