@@ -20,3 +20,5 @@ logger.debug("UserPin: {}", pdRequest.getUserPin());
 logger.debug("SSN: {}", pdRequest.getSsn());
 logger.debug("Content-Type: {}",
         postRequest.getHeaders().getContentType());
+logger.debug("PIQS Request JSON: {}",
+        objectMapper.writeValueAsString(pdRequest));
