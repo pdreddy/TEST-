@@ -1,0 +1,17 @@
+ObjectMapper mapper = new ObjectMapper();
+mapper.findAndRegisterModules();
+
+mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+
+logger.debug("PIQS Endpoint: {}", PIQS_ENDPOINT);
+
+logger.debug("PIQS Content-Type: {}",
+        postRequest.getHeaders().getContentType());
+
+logger.debug("PIQS Request JSON: {}",
+        mapper.writerWithDefaultPrettyPrinter()
+              .writeValueAsString(pdRequest));
+
+
+              import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
