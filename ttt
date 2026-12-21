@@ -13,5 +13,10 @@ logger.debug("PIQS Request JSON: {}",
               .writeValueAsString(pdRequest));
 
 
-              import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+     logger.debug("PIQS Endpoint: {}", PIQS_ENDPOINT);
+logger.debug("PointInTime: {}", pdRequest.getPointInTime());
+logger.debug("ApplicationId: {}", pdRequest.getApplicationId());
+logger.debug("UserPin: {}", pdRequest.getUserPin());
+logger.debug("SSN: {}", pdRequest.getSsn());
+logger.debug("Content-Type: {}",
+        postRequest.getHeaders().getContentType());
