@@ -1,24 +1,42 @@
-ObjectMapper mapper = new ObjectMapper();
-mapper.findAndRegisterModules();
+ObjectNode json = mapper.valueToTree(pdRequest);
 
-mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+// Fix LocalDateTime serialization
+json.put("pointInTime",
+    pdRequest.getPointInTime().format(
+        DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
+    )
+);
 
-logger.debug("PIQS Endpoint: {}", PIQS_ENDPOINT);
+// Convert to JSON string
+String requestJson = mapper.writeValueAsString(json);
 
-logger.debug("PIQS Content-Type: {}",
-        postRequest.getHeaders().getContentType());
+// Preserve existing headers
+HttpHeaders jsonHeaders = new HttpHeaders();
+jsonHeaders.putAll(postRequest.getHeaders());
+jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
 
-logger.debug("PIQS Request JSON: {}",
-        mapper.writerWithDefaultPrettyPrinter()
-              .writeValueAsString(pdRequest));
+// Create JSON request
+HttpEntity<String> jsonPostRequest =
+    new HttpEntity<>(requestJson, jsonHeaders);
+
+// Invoke API
+ResponseEntity<CertifiedPerson> piqsResponse =
+    restTemplate.postForEntity(
+        PIQS_ENDPOINT,
+        jsonPostRequest,
+        CertifiedPerson.class
+    );
+
+CertifiedPerson person = piqsResponse.getBody();
+
+logger.debug("PIQS Response Status: {}",
+    piqsResponse.getStatusCode());
 
 
-     logger.debug("PIQS Endpoint: {}", PIQS_ENDPOINT);
-logger.debug("PointInTime: {}", pdRequest.getPointInTime());
-logger.debug("ApplicationId: {}", pdRequest.getApplicationId());
-logger.debug("UserPin: {}", pdRequest.getUserPin());
-logger.debug("SSN: {}", pdRequest.getSsn());
-logger.debug("Content-Type: {}",
-        postRequest.getHeaders().getContentType());
-logger.debug("PIQS Request JSON: {}",
-        objectMapper.writeValueAsString(pdRequest));
+Required imports:
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.format.DateTimeFormatter;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
